@@ -4,7 +4,8 @@ Examples:
   python -m offboarding_agent bob@example.com --reason resigned --last-day 5
   python -m offboarding_agent bob@example.com --execute --approve laptop:wipe
   python -m offboarding_agent carol@example.com --reason contract_end --show-retry
-  python -m offboarding_agent bob@example.com --model openai:gpt-4o-mini
+  python -m offboarding_agent bob@example.com --model gemini     (needs GEMINI_API_KEY)
+  python -m offboarding_agent bob@example.com --model openai     (needs OPENAI_API_KEY)
 """
 
 import argparse
@@ -25,6 +26,35 @@ from offboarding_agent.executor import execute  # noqa: E402
 from offboarding_agent.models import OffboardingRequest  # noqa: E402
 from offboarding_agent.policy import review  # noqa: E402
 
+# Shortcuts for the two supported providers: name -> (default model, accepted API key variables).
+PROVIDERS = {
+    "gemini": ("google:gemini-3.5-flash-lite", ("GEMINI_API_KEY", "GOOGLE_API_KEY")),
+    "openai": ("openai:gpt-4o-mini", ("OPENAI_API_KEY",)),
+}
+PREFIXES = {"gemini": "gemini", "google": "gemini", "openai": "openai"}
+
+
+class ModelConfigError(ValueError):
+    """The chosen model cannot be used (unknown provider or missing API key)."""
+
+
+def resolve_model(name: str) -> str:
+    """Turn 'gemini', 'openai', 'gemini:<model>' or 'openai:<model>' into a Pydantic AI model name.
+
+    Checks that the provider's API key is set, so the user gets a clear message instead of a stack trace.
+    """
+    provider, _, model = name.partition(":")
+    provider = PREFIXES.get(provider.strip().lower())
+    if provider is None:
+        raise ModelConfigError(f"unknown model '{name}'. Use demo, gemini, openai, gemini:<model> or openai:<model>")
+    default, key_vars = PROVIDERS[provider]
+    if not any(os.environ.get(var) for var in key_vars):
+        raise ModelConfigError(f"{provider} needs an API key: export {key_vars[0]}=\"your-key\"")
+    if not model.strip():
+        return default
+    return f"{default.split(':')[0]}:{model.strip()}"
+
+
 STATUS_ICON = {"done": "✅", "dry_run": "🔎", "awaiting_approval": "⏸ ", "skipped": "➖", "failed": "❌"}
 
 
@@ -37,7 +67,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--model",
         default=os.environ.get("OFFBOARDING_MODEL", "demo"),
-        help="'demo' (offline, default) or a Pydantic AI model name, e.g. openai:gpt-4o-mini",
+        help="demo (offline, default), gemini, openai, or a specific model such as gemini:gemini-3.5-flash "
+        "or openai:gpt-4o. Can also be set with OFFBOARDING_MODEL",
     )
     parser.add_argument(
         "--show-retry", action="store_true", help="demo model only: make a mistake first to show the validator at work"
@@ -78,7 +109,11 @@ def main(argv: list[str] | None = None) -> int:
 
     directory_data = sample_directory()  # swap for DirectoryClient(base_url, token) against a real service
     directory = directory_data.client()
-    model = demo_model(make_mistake=args.show_retry) if args.model == "demo" else args.model
+    try:
+        model = demo_model(make_mistake=args.show_retry) if args.model == "demo" else resolve_model(args.model)
+    except ModelConfigError as e:
+        print(f"Cannot use that model: {e}", file=sys.stderr)
+        return 2
 
     try:
         result = planner.run_sync(build_prompt(request), deps=PlannerDeps(directory, request), model=model)

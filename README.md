@@ -104,17 +104,29 @@ Dry run: nothing was changed. Add --execute to run the steps.
 
 The sample company (in `directory.py`): **bob** (engineer), **carol** (contractor), **dan** (IT admin), and their manager **maya**.
 
-### With a real LLM
+### With a real LLM: Gemini or OpenAI
 
-Install the provider extra and set its API key, then pass a Pydantic AI model name:
+Both providers are installed with the requirements. Set the key for the one you want and pick it with `--model`:
 
 ```bash
-pip install "pydantic-ai-slim[openai]"
-export OPENAI_API_KEY="..."          # never commit keys
-python -m offboarding_agent bob@example.com --model openai:gpt-4o-mini
+# Gemini (key from https://aistudio.google.com/apikey)
+export GEMINI_API_KEY="..."          # never commit keys
+python -m offboarding_agent bob@example.com --model gemini
+
+# OpenAI
+export OPENAI_API_KEY="..."
+python -m offboarding_agent bob@example.com --model openai
 ```
 
-Any model Pydantic AI supports works the same way (OpenAI, Anthropic, Gemini, Azure OpenAI, local models through Ollama). Model names change over time, so check the provider's current list. The same validator and policy apply to every model.
+| `--model` | Uses | Key needed |
+| --- | --- | --- |
+| `demo` (default) | scripted offline model | none |
+| `gemini` | `gemini-3.5-flash-lite` | `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) |
+| `gemini:<name>` | any Gemini model, e.g. `gemini:gemini-3.5-flash` | same |
+| `openai` | `gpt-4o-mini` | `OPENAI_API_KEY` |
+| `openai:<name>` | any OpenAI model, e.g. `openai:gpt-4o` | same |
+
+To avoid typing it every time, set a default: `export OFFBOARDING_MODEL=gemini`. If the key is missing, the command stops with a message saying which variable to set. Model names change over time, so check the provider's current list. The same validator and policy apply to every model.
 
 ## Run the tests
 
@@ -123,7 +135,7 @@ pytest -v
 ruff check .
 ```
 
-26 tests, none of which call a real LLM. Scripted models (`FunctionModel`) make every run predictable, including a model that keeps breaking the rules (the run must stop) and one that fixes its plan after feedback. A safety switch (`ALLOW_MODEL_REQUESTS = False`) makes any accidental real model call fail.
+42 tests, none of which call a real LLM. Scripted models (`FunctionModel`) make every run predictable, including a model that keeps breaking the rules (the run must stop) and one that fixes its plan after feedback. A safety switch (`ALLOW_MODEL_REQUESTS = False`) makes any accidental real model call fail.
 
 ## Project structure
 
@@ -140,6 +152,7 @@ offboarding_agent/
 tests/
   test_models_policy_executor.py
   test_agent.py
+  test_cli_models.py
 ```
 
 ## From demo to production
